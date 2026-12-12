@@ -10,6 +10,7 @@ const {
   deleteSubcontractorPayment,
   removeSubcontractor,
   getSubcontractors,
+  setSiteLocation,
 } = require('../controllers/site.controller');
 const {
   addSiteExpense,
@@ -26,8 +27,9 @@ const router = express.Router();
 
 router.use(protect);
 
-// Supervisors need read-only access to active sites list
+// Supervisors need read-only access to active sites list + can pin site GPS
 router.get('/', getSites);
+router.patch('/:id/location', authorize(ROLES.ADMIN, ROLES.SUPERVISOR), setSiteLocation);
 
 // All other site, subcontractor & expense operations are Admin-only
 router.use(authorize(ROLES.ADMIN));

@@ -40,6 +40,47 @@ const parseTimeToMinutes = (timeStr = '09:00') => {
   return (isNaN(h) ? 9 : h) * 60 + (isNaN(m) ? 0 : m);
 };
 
+// Haversine distance in meters between two GPS coordinates
+const getDistanceMeters = (lat1, lon1, lat2, lon2) => {
+  if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return null;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+};
+
+// Best-effort reverse geocode (OpenStreetMap Nominatim, 2.5s timeout, never blocks punch)
+const reverseGeocodeLocation = async (lat, lng) => {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=16`,
+      {
+        headers: { 'User-Agent': 'PaintErp/1.0' },
+        signal: controller.signal,
+      }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return '';
+    const data = await res.json();
+    const addr = data.address || {};
+    const parts = [
+      addr.road || addr.neighbourhood || addr.suburb || addr.village,
+      addr.city_district || addr.town || addr.city || addr.county,
+    ].filter(Boolean);
+    if (parts.length > 0) return parts.join(', ');
+    if (data.display_name) return data.display_name.split(',').slice(0, 2).join(',').trim();
+    return '';
+  } catch {
+    return '';
+  }
+};
+
 // Resolve scheduled In/Out times from Admin Settings based on Full Day vs 1st Half vs 2nd Half
 const resolveShiftWindow = (shifts = [], settings = null) => {
   const fullIn = settings?.fullDayInTime || '09:00';
@@ -658,6 +699,7 @@ const labourCheckIn = async (req, res) => {
       attendance.totalWageAmount || labour.dailyWage
     );
 
+    const resolvedAddress = req.body.address?.trim() || (await reverseGeocodeLocation(lat, lng));
     attendance.scheduledInTime = scheduledInTime;
     attendance.scheduledOutTime = scheduledOutTime;
     attendance.checkIn = {
@@ -667,7 +709,7 @@ const labourCheckIn = async (req, res) => {
       latitude: lat,
       longitude: lng,
       accuracy: req.body.accuracy ? Number(req.body.accuracy) : undefined,
-      address: req.body.address?.trim() || '',
+      address: resolvedAddress,
     };
     attendance.lateMinutes = lateMinutes;
     attendance.lateFineAmount = lateFineAmount;
@@ -740,6 +782,7 @@ const labourCheckOut = async (req, res) => {
       remainingCap
     );
 
+    const resolvedAddress = req.body.address?.trim() || (await reverseGeocodeLocation(lat, lng));
     attendance.scheduledOutTime = attendance.scheduledOutTime || scheduledOutTime;
     attendance.checkOut = {
       time: now,
@@ -748,7 +791,7 @@ const labourCheckOut = async (req, res) => {
       latitude: lat,
       longitude: lng,
       accuracy: req.body.accuracy ? Number(req.body.accuracy) : undefined,
-      address: req.body.address?.trim() || '',
+      address: resolvedAddress,
     };
     attendance.earlyOutMinutes = earlyOutMinutes;
     attendance.earlyOutFineAmount = earlyOutFineAmount;
@@ -791,11 +834,47 @@ const getVerificationQueue = async (req, res) => {
 
     const records = await LabourAttendance.find(query)
       .populate('labour', 'name phone dailyWage skill shiftStartTime shiftEndTime')
-      .populate('shifts.site', 'name siteNumber address')
+      .populate('shifts.site', 'name siteNumber address location')
       .populate('verifiedBy', 'name role')
-      .sort({ dateString: -1, 'checkIn.time': -1 });
+      .sort({ dateString: -1, 'checkIn.time': -1 })
+      .lean();
 
-    res.status(200).json(records);
+    const getNearestAssignedSite = (lat, lng, shifts = []) => {
+      if (lat == null || lng == null) return null;
+      let best = null;
+      for (const s of shifts) {
+        const site = s.site;
+        if (site?.location?.latitude == null || site?.location?.longitude == null) continue;
+        const meters = getDistanceMeters(lat, lng, site.location.latitude, site.location.longitude);
+        if (meters != null && (!best || meters < best.meters)) {
+          best = { siteId: site._id, siteName: site.name, meters };
+        }
+      }
+      return best;
+    };
+
+    const enriched = records.map((rec) => {
+      const checkInNearest = getNearestAssignedSite(
+        rec.checkIn?.latitude,
+        rec.checkIn?.longitude,
+        rec.shifts
+      );
+      const checkOutNearest = getNearestAssignedSite(
+        rec.checkOut?.latitude,
+        rec.checkOut?.longitude,
+        rec.shifts
+      );
+
+      return {
+        ...rec,
+        checkInDistanceMeters: checkInNearest?.meters ?? null,
+        checkInNearestSiteName: checkInNearest?.siteName || '',
+        checkOutDistanceMeters: checkOutNearest?.meters ?? null,
+        checkOutNearestSiteName: checkOutNearest?.siteName || '',
+      };
+    });
+
+    res.status(200).json(enriched);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

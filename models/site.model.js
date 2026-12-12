@@ -117,6 +117,10 @@ const siteSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    location: {
+      latitude: { type: Number },
+      longitude: { type: Number },
+    },
     status: {
       type: String,
       enum: ['planned', 'in_progress', 'completed', 'on_hold'],

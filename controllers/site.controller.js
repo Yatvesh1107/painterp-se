@@ -474,6 +474,30 @@ const getSubcontractors = async (req, res) => {
   }
 };
 
+// Pin / update GPS coordinates of a site (Admin or Supervisor)
+const setSiteLocation = async (req, res) => {
+  try {
+    const { latitude, longitude } = req.body;
+    const lat = Number(latitude);
+    const lng = Number(longitude);
+    if (isNaN(lat) || isNaN(lng)) {
+      return res.status(400).json({ message: 'Valid latitude and longitude are required' });
+    }
+
+    const site = await Site.findByIdAndUpdate(
+      req.params.id,
+      { location: { latitude: lat, longitude: lng } },
+      { new: true }
+    );
+    if (!site) {
+      return res.status(404).json({ message: 'Site not found' });
+    }
+    res.status(200).json({ message: 'Site GPS location saved', site });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getSites,
   getSiteById,
@@ -485,4 +509,5 @@ module.exports = {
   deleteSubcontractorPayment,
   removeSubcontractor,
   getSubcontractors,
+  setSiteLocation,
 };
