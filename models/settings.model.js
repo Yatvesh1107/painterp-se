@@ -51,6 +51,36 @@ const settingsSchema = new mongoose.Schema(
       type: String, // base64 data URL or image URL
       default: '',
     },
+    fullDayInTime: {
+      type: String,
+      default: '09:00',
+      trim: true,
+    },
+    fullDayOutTime: {
+      type: String,
+      default: '18:00',
+      trim: true,
+    },
+    firstHalfInTime: {
+      type: String,
+      default: '09:00',
+      trim: true,
+    },
+    firstHalfOutTime: {
+      type: String,
+      default: '13:30',
+      trim: true,
+    },
+    secondHalfInTime: {
+      type: String,
+      default: '14:00',
+      trim: true,
+    },
+    secondHalfOutTime: {
+      type: String,
+      default: '18:00',
+      trim: true,
+    },
     defaultTerms: {
       type: String,
       default:

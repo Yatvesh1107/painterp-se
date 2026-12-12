@@ -36,9 +36,12 @@ const getWeeklySettlementSummary = async (req, res) => {
           dailyWage: labour.dailyWage,
           skill: labour.skill,
           totalDays: 0,
+          baseWages: 0,
+          totalLateFines: 0,
           grossWages: 0,
           totalAdvances: 0,
           netPayable: 0,
+          pendingVerificationCount: 0,
           allPaid: true,
           hasUnpaidRecords: false,
           attendanceIds: [],
@@ -48,8 +51,26 @@ const getWeeklySettlementSummary = async (req, res) => {
       }
 
       const group = labourGroupMap[labourId];
-      group.totalDays += rec.totalUnits || 0;
-      group.grossWages += rec.totalWageAmount || 0;
+      const isRejected = rec.verificationStatus === 'rejected';
+      const isPending = rec.verificationStatus === 'pending';
+      if (isPending && !rec.isPaid) {
+        group.pendingVerificationCount += 1;
+      }
+
+      const baseWage = isRejected ? 0 : (rec.totalWageAmount || 0);
+      const latePart = isRejected || rec.lateFineWaived ? 0 : (rec.lateFineAmount || 0);
+      const earlyPart = isRejected || rec.earlyOutFineWaived ? 0 : (rec.earlyOutFineAmount || 0);
+      const effectiveFine = Math.min(baseWage, latePart + earlyPart);
+      const effectiveWage = isRejected
+        ? 0
+        : rec.finalWageAmount !== undefined && rec.checkIn?.time
+        ? rec.finalWageAmount
+        : Math.max(0, baseWage - effectiveFine);
+
+      group.totalDays += isRejected ? 0 : (rec.totalUnits || 0);
+      group.baseWages += baseWage;
+      group.totalLateFines += effectiveFine;
+      group.grossWages += effectiveWage;
       group.totalAdvances += rec.advanceAmount || 0;
       group.attendanceIds.push(rec._id);
 
@@ -64,40 +85,49 @@ const getWeeklySettlementSummary = async (req, res) => {
         dateString: rec.dateString,
         status: rec.status,
         units: rec.totalUnits,
-        wageAmount: rec.totalWageAmount,
+        wageAmount: effectiveWage,
+        baseWageAmount: baseWage,
+        lateMinutes: rec.lateMinutes || 0,
+        lateFineAmount: effectiveFine,
+        lateFineWaived: rec.lateFineWaived || false,
+        verificationStatus: rec.verificationStatus || 'not_applicable',
         advanceAmount: rec.advanceAmount || 0,
         isPaid: rec.isPaid,
         shifts: rec.shifts.map((s) => ({
           siteId: s.site?._id || s.site,
           siteName: s.site?.name || 'Site',
           siteNumber: s.site?.siteNumber || '',
-          units: s.units,
-          wageAmount: s.wageAmount,
+          units: isRejected ? 0 : s.units,
+          wageAmount: isRejected ? 0 : s.wageAmount,
         })),
       });
 
       // Split by site
-      rec.shifts.forEach((s) => {
-        const site = s.site;
-        if (!site) return;
-        const sId = (site._id || site).toString();
-        if (!group.siteMap[sId]) {
-          group.siteMap[sId] = {
-            siteId: site._id || site,
-            siteName: site.name || 'Site',
-            siteNumber: site.siteNumber || '',
-            days: 0,
-            amount: 0,
-          };
-        }
-        group.siteMap[sId].days += s.units || 0;
-        group.siteMap[sId].amount += s.wageAmount || 0;
-      });
+      if (!isRejected) {
+        rec.shifts.forEach((s) => {
+          const site = s.site;
+          if (!site) return;
+          const sId = (site._id || site).toString();
+          if (!group.siteMap[sId]) {
+            group.siteMap[sId] = {
+              siteId: site._id || site,
+              siteName: site.name || 'Site',
+              siteNumber: site.siteNumber || '',
+              days: 0,
+              amount: 0,
+            };
+          }
+          group.siteMap[sId].days += s.units || 0;
+          group.siteMap[sId].amount += s.wageAmount || 0;
+        });
+      }
     });
 
     // Format summary list
     const summaryList = Object.values(labourGroupMap).map((item) => {
       item.totalDays = Math.round(item.totalDays * 10) / 10;
+      item.baseWages = Math.round(item.baseWages * 100) / 100;
+      item.totalLateFines = Math.round(item.totalLateFines * 100) / 100;
       item.grossWages = Math.round(item.grossWages * 100) / 100;
       item.totalAdvances = Math.round(item.totalAdvances * 100) / 100;
       item.netPayable = Math.max(0, Math.round((item.grossWages - item.totalAdvances) * 100) / 100);
@@ -167,14 +197,35 @@ const processWeeklyPayout = async (req, res) => {
       });
     }
 
+    const pendingCount = unpaidRecords.filter((r) => r.verificationStatus === 'pending').length;
+    if (pendingCount > 0) {
+      return res.status(400).json({
+        message: `Cannot settle payroll: ${pendingCount} attendance record(s) are still pending selfie/GPS verification.`,
+      });
+    }
+
     let totalDays = 0;
     let grossWages = 0;
     let totalAdvances = 0;
     const siteMap = {};
 
     unpaidRecords.forEach((rec) => {
+      if (rec.verificationStatus === 'rejected') {
+        totalAdvances += rec.advanceAmount || 0;
+        return;
+      }
+
+      const baseWage = rec.totalWageAmount || 0;
+      const latePart = rec.lateFineWaived ? 0 : (rec.lateFineAmount || 0);
+      const earlyPart = rec.earlyOutFineWaived ? 0 : (rec.earlyOutFineAmount || 0);
+      const effectiveFine = Math.min(baseWage, latePart + earlyPart);
+      const effectiveWage =
+        rec.finalWageAmount !== undefined && rec.checkIn?.time
+          ? rec.finalWageAmount
+          : Math.max(0, baseWage - effectiveFine);
+
       totalDays += rec.totalUnits || 0;
-      grossWages += rec.totalWageAmount || 0;
+      grossWages += effectiveWage;
       totalAdvances += rec.advanceAmount || 0;
 
       rec.shifts.forEach((s) => {

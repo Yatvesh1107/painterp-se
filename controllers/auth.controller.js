@@ -50,6 +50,7 @@ const login = async (req, res) => {
         email: account.email,
         phone: account.phone,
         role: account.role,
+        labourRef: account.labourRef || null,
       },
     });
   } catch (error) {

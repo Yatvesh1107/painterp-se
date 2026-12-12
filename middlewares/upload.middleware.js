@@ -4,10 +4,12 @@ const multer = require('multer');
 
 const CHALLAN_UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'challans');
 const QR_UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'qr');
+const SELFIE_UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'selfies');
 
 // Ensure upload directories exist at startup
 fs.mkdirSync(CHALLAN_UPLOAD_DIR, { recursive: true });
 fs.mkdirSync(QR_UPLOAD_DIR, { recursive: true });
+fs.mkdirSync(SELFIE_UPLOAD_DIR, { recursive: true });
 
 const createDiskStorage = (dir, prefix) =>
   multer.diskStorage({
@@ -55,6 +57,14 @@ const qrUpload = multer({
   },
 });
 
+const selfieUpload = multer({
+  storage: createDiskStorage(SELFIE_UPLOAD_DIR, 'selfie'),
+  fileFilter: imageFileFilter,
+  limits: {
+    fileSize: 8 * 1024 * 1024, // 8 MB max
+  },
+});
+
 // Express middleware wrappers so multer errors return clean 400 JSON
 const uploadChallanImage = (req, res, next) => {
   challanUpload.single('challanImage')(req, res, (err) => {
@@ -74,9 +84,20 @@ const uploadQrImage = (req, res, next) => {
   });
 };
 
+const uploadSelfieImage = (req, res, next) => {
+  selfieUpload.single('selfie')(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ message: err.message || 'Invalid selfie image upload' });
+    }
+    next();
+  });
+};
+
 module.exports = {
   uploadChallanImage,
   uploadQrImage,
+  uploadSelfieImage,
   CHALLAN_UPLOAD_DIR,
   QR_UPLOAD_DIR,
+  SELFIE_UPLOAD_DIR,
 };

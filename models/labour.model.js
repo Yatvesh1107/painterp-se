@@ -17,6 +17,21 @@ const labourSchema = new mongoose.Schema(
       min: 0,
       default: 800,
     },
+    shiftStartTime: {
+      type: String,
+      trim: true,
+      default: '09:00',
+    },
+    shiftEndTime: {
+      type: String,
+      trim: true,
+      default: '18:00',
+    },
+    account: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Account',
+      sparse: true,
+    },
     skill: {
       type: String,
       trim: true,

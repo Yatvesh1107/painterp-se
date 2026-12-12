@@ -31,6 +31,11 @@ const accountSchema = new mongoose.Schema(
       enum: Object.values(ROLES),
       default: ROLES.ADMIN,
     },
+    labourRef: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Labour',
+      sparse: true,
+    },
     isActive: {
       type: Boolean,
       default: true,

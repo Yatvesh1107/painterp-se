@@ -34,6 +34,19 @@ const shiftAllocationSchema = new mongoose.Schema({
   },
 });
 
+const punchSchema = new mongoose.Schema(
+  {
+    time: { type: Date },
+    timeString: { type: String, trim: true }, // 'HH:mm' in IST
+    selfieUrl: { type: String, trim: true },
+    latitude: { type: Number },
+    longitude: { type: Number },
+    accuracy: { type: Number },
+    address: { type: String, trim: true },
+  },
+  { _id: false }
+);
+
 const labourAttendanceSchema = new mongoose.Schema(
   {
     date: {
@@ -63,6 +76,62 @@ const labourAttendanceSchema = new mongoose.Schema(
     totalWageAmount: {
       type: Number,
       default: 0,
+    },
+    scheduledInTime: {
+      type: String,
+      trim: true,
+      default: '09:00',
+    },
+    scheduledOutTime: {
+      type: String,
+      trim: true,
+      default: '18:00',
+    },
+    checkIn: punchSchema,
+    checkOut: punchSchema,
+    lateMinutes: {
+      type: Number,
+      default: 0,
+    },
+    lateFineAmount: {
+      type: Number,
+      default: 0,
+    },
+    lateFineWaived: {
+      type: Boolean,
+      default: false,
+    },
+    earlyOutMinutes: {
+      type: Number,
+      default: 0,
+    },
+    earlyOutFineAmount: {
+      type: Number,
+      default: 0,
+    },
+    earlyOutFineWaived: {
+      type: Boolean,
+      default: false,
+    },
+    finalWageAmount: {
+      type: Number,
+      default: 0,
+    },
+    verificationStatus: {
+      type: String,
+      enum: ['not_applicable', 'pending', 'approved', 'rejected'],
+      default: 'not_applicable',
+    },
+    verifiedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Account',
+    },
+    verifiedAt: {
+      type: Date,
+    },
+    verificationNotes: {
+      type: String,
+      trim: true,
     },
     advanceAmount: {
       type: Number,

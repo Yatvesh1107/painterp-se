@@ -2,6 +2,7 @@
 const ROLES = {
   ADMIN: 'admin',
   SUPERVISOR: 'supervisor',
+  LABOUR: 'labour',
 };
 
 module.exports = { ROLES };
