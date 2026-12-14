@@ -16,6 +16,8 @@ const LabourAttendance = require('../models/labourAttendance.model');
 const LabourPayout = require('../models/labourPayout.model');
 const SiteExpense = require('../models/siteExpense.model');
 const Settings = require('../models/settings.model');
+const { cleanupOldSelfies, safeDeleteSelfieFile } = require('../utils/cleanupSelfies');
+const { SELFIE_UPLOAD_DIR } = require('../middlewares/upload.middleware');
 
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -484,5 +486,57 @@ describe('Labour Selfie, Live GPS, Shift Timings & Verification Flows', () => {
     assert.equal(rec.totalWageAmount, 400);
     assert.equal(rec.scheduledInTime, '14:00');
     assert.equal(rec.scheduledOutTime, '18:00');
+  });
+
+  it('cleanupOldSelfies(15) deletes only approved/rejected selfies >15 days old and never touches pending or other folders', async () => {
+    // Safety guard: never deletes outside /uploads/selfies/
+    assert.equal(safeDeleteSelfieFile('/uploads/challans/any.jpg'), false);
+    assert.equal(safeDeleteSelfieFile('../other-project/secret.png'), false);
+
+    const oldDate = new Date();
+    oldDate.setUTCDate(oldDate.getUTCDate() - 20);
+    const oldDateStr = oldDate.toISOString().split('T')[0];
+
+    const oldApprovedFile = `test-approved-${Date.now()}.png`;
+    const oldPendingFile = `test-pending-${Date.now()}.png`;
+    fs.writeFileSync(path.join(SELFIE_UPLOAD_DIR, oldApprovedFile), TINY_PNG);
+    fs.writeFileSync(path.join(SELFIE_UPLOAD_DIR, oldPendingFile), TINY_PNG);
+    uploadedFilesToClean.push(`/uploads/selfies/${oldPendingFile}`);
+
+    const approvedRec = await LabourAttendance.create({
+      date: oldDate,
+      dateString: oldDateStr,
+      labour: testLabourId,
+      status: 'full_day',
+      totalUnits: 1.0,
+      totalWageAmount: 800,
+      finalWageAmount: 800,
+      verificationStatus: 'approved',
+      checkIn: { time: oldDate, timeString: '09:00', selfieUrl: `/uploads/selfies/${oldApprovedFile}` },
+    });
+    createdIds.attendances.push(approvedRec._id);
+
+    const pendingLabour = await Labour.create({ name: `Pending Cleanup ${Date.now()}`, dailyWage: 700 });
+    createdIds.labours.push(pendingLabour._id);
+    const pendingRec = await LabourAttendance.create({
+      date: oldDate,
+      dateString: oldDateStr,
+      labour: pendingLabour._id,
+      status: 'full_day',
+      totalUnits: 1.0,
+      totalWageAmount: 700,
+      finalWageAmount: 700,
+      verificationStatus: 'pending',
+      checkIn: { time: oldDate, timeString: '09:00', selfieUrl: `/uploads/selfies/${oldPendingFile}` },
+    });
+    createdIds.attendances.push(pendingRec._id);
+
+    const result = await cleanupOldSelfies(15);
+    assert.ok(result.filesDeleted >= 1);
+    assert.equal(fs.existsSync(path.join(SELFIE_UPLOAD_DIR, oldApprovedFile)), false);
+    assert.equal(fs.existsSync(path.join(SELFIE_UPLOAD_DIR, oldPendingFile)), true);
+
+    const refreshedApproved = await LabourAttendance.findById(approvedRec._id);
+    assert.equal(refreshedApproved.checkIn.selfieUrl, '');
   });
 });
